@@ -73,7 +73,7 @@ std::wstring ModelName(const HidColl& c) {
     return L"8BitDo Wireless Controller";
 }
 
-int g_lastUltimate2Pct = -1;
+thread_local int g_lastUltimate2Pct = -1;
 
 bool QueryVendor(HidDev& d, const std::vector<BYTE>& req, BYTE cmdLo, BYTE cmdHi, std::vector<BYTE>& r) {
     d.Flush();

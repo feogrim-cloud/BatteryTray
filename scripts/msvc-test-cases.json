@@ -1,5 +1,26 @@
 [
   {
+    "name": "diagnostics_test",
+    "sources": ["tests/diagnostics_test.cpp"],
+    "libs": ["user32.lib", "gdi32.lib"]
+  },
+  {
+    "name": "io_sonix_driver_test",
+    "sources": ["tests/io_sonix_driver_test.cpp", "src/drivers/sonix.cpp"]
+  },
+  {
+    "name": "io_xenta_driver_test",
+    "sources": ["tests/io_xenta_driver_test.cpp", "src/drivers/misc_mice.cpp", "src/drivers/xenta_protocol.cpp"]
+  },
+  {
+    "name": "io_aurora_driver_test",
+    "sources": ["tests/io_aurora_driver_test.cpp", "src/drivers/kysona.cpp"]
+  },
+  {
+    "name": "poll_scheduler_test",
+    "sources": ["tests/poll_scheduler_test.cpp"]
+  },
+  {
     "sources": [
       "tests/aula_mouse_driver_test.cpp",
       "src/drivers/aula_mouse.cpp"

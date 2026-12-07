@@ -43,7 +43,7 @@ enum class Reply { Ok, Nak, None };
 
 // On Ok `payload` holds the reply payload, on Nak the one-byte reason.
 Reply Query(HidDev& d, BYTE dst, BYTE cls, BYTE op, std::vector<BYTE>& payload, int timeoutMs) {
-    static BYTE seq = 0x20;
+    static thread_local BYTE seq = 0x20;
     BYTE s = seq++;
     d.Flush();
     if (!d.Write({ 0x05, dst, 0x00, s, 0x46, cls, op }, 300)) return Reply::None;
@@ -77,15 +77,15 @@ std::wstring HeadsetName(HidDev& d, BYTE address) {
 
 void PollJabra(PollContext& ctx) {
     // Headset address per product, kept once a headset answered there.
-    static std::map<USHORT, BYTE> addresses;
+    static thread_local std::map<USHORT, BYTE> addresses;
     // Products not asked again before this tick: for good when every collection NAKed the battery
     // query at both addresses (wired headsets), for a while when nothing answered at all.
-    static std::map<USHORT, ULONGLONG> skipUntil;
+    static thread_local std::map<USHORT, ULONGLONG> skipUntil;
     constexpr ULONGLONG kSilentRetryMs = 5 * 60 * 1000;
     const ULONGLONG now = GetTickCount64();
     // Headset name per product: asked once while connected (a failed ask caches the generic name),
     // forgotten when the headset goes offline so a newly paired headset is picked up.
-    static std::map<USHORT, std::wstring> names;
+    static thread_local std::map<USHORT, std::wstring> names;
 
     for (auto [vid, pid] : ctx.Products(kJabra)) {
         if (IsDectBase(pid)) continue;

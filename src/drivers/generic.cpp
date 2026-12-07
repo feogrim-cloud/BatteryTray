@@ -6,6 +6,7 @@
 //    Earbuds that send Google Fast Pair battery broadcasts get their left / right / case split from
 //    those (fastpair.cpp); Windows itself only has one level for them.
 #include "drivers.h"
+#include "../poll_diagnostics.h"
 #include "bluetooth_identity.h"
 #include "ble_adverts.h"
 
@@ -205,9 +206,13 @@ void PollGenericHid(PollContext& ctx) {
         if (std::find(digitizers.begin(), digitizers.end(), std::make_pair(c.vid, c.pid)) != digitizers.end()) continue;
         if (!c.caps.NumberFeatureValueCaps && !c.caps.NumberInputValueCaps) continue;
         // Same physical device already shown with Windows' Bluetooth level (its HID field can read 0).
-        if (!ctx.btContainers.empty() && ctx.btContainers.count(ContainerOf(c.path))) continue;
+        if (!ctx.btContainers.empty() && ctx.btContainers.count(c.container.empty() ? ContainerOf(c.path) : c.container))
+            continue;
         HANDLE h = CreateFileW(c.path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-        if (h == INVALID_HANDLE_VALUE) continue;
+        if (h == INVALID_HANDLE_VALUE) {
+            diagnostics::Opened(c.path, GetLastError());
+            continue;
+        }
         PHIDP_PREPARSED_DATA pp;
         if (!HidD_GetPreparsedData(h, &pp)) { CloseHandle(h); continue; }
 
@@ -222,6 +227,7 @@ void PollGenericHid(PollContext& ctx) {
                 const auto& v = vc[i];
                 USAGE u = v.IsRange ? v.Range.UsageMin : v.NotRange.Usage;
                 if (!IsBatteryUsage(v.UsagePage, u)) continue;
+                diagnostics::Opened(c.path, 0);
                 std::vector<BYTE> buf(len, 0);
                 buf[0] = v.ReportID;
                 BOOL got = type == HidP_Feature ? HidD_GetFeature(h, buf.data(), len) : HidD_GetInputReport(h, buf.data(), len);
@@ -322,7 +328,7 @@ void PollBluetooth(PollContext& ctx) {
     std::set<std::wstring> reported;
     std::map<std::wstring, std::pair<USHORT, USHORT>> hidIds;  // container id -> HID vid/pid on that device
     for (const auto& c : ctx.colls) {
-        std::wstring cont = HidContainer(c.path);
+        std::wstring cont = c.container.empty() ? HidContainer(c.path) : c.container;
         hidIds[cont] = { c.vid, c.pid };
         if (ctx.IsClaimed(c.vid, c.pid)) reported.insert(cont);
     }
@@ -334,6 +340,7 @@ void PollBluetooth(PollContext& ctx) {
         if (!IsLiveBluetoothConnection(mc != containerConn.end(), mc != containerConn.end() && mc->second, f.connected)) continue;
         DeviceStatus s;
         s.key = L"bt:" + cid;
+        s.receiverIdentity = cid;
         auto it = containerName.find(cid);
         s.name = (it != containerName.end() && !it->second.empty()) ? it->second : f.name;
         if (s.name.empty()) s.name = L"Bluetooth device";
@@ -351,7 +358,10 @@ void PollBluetooth(PollContext& ctx) {
         }
         // Bluetooth LE devices have no class of device; their HID collections tell a mouse from a keyboard.
         auto ids = hidIds.find(cid);
-        if (ids != hidIds.end()) s.vid = ids->second.first;
+        if (ids != hidIds.end()) {
+            s.vid = ids->second.first;
+            s.pid = ids->second.second;
+        }
         if (s.kind == DeviceKind::Other && ids != hidIds.end()) s.kind = KindFromBleIds(ids->second.first, ids->second.second);
         if (s.kind == DeviceKind::Other && ids != hidIds.end()) s.kind = KindFromCollections(ctx.colls, ids->second.first, ids->second.second);
         if (s.kind == DeviceKind::Other) s.kind = GuessKind(s.name);

@@ -108,6 +108,25 @@ std::vector<DeviceStatus> PollAllDevices() {
     return {};
 }
 std::wstring DumpHidCollections() { return {}; }
+bool HasStalledPollWorkers() { return false; }
+void RunDevicePolling(HANDLE stop, HANDLE refresh, const std::atomic<DWORD>& interval, const polling::Publish& publish) {
+    struct Probe {
+        polling::Notification signal;
+        HANDLE Notification() const { return signal.Handle(); }
+        bool Harvest() const { return false; }
+        bool Refresh() const { PollAllDevices(); return true; }
+        std::vector<DeviceStatus> Snapshot(bool) const { return {}; }
+    } probe;
+    polling::RunLoop(probe, stop, refresh, interval, publish);
+}
+bool WaitForInterval(DWORD expected) {
+    for (int i = 0; i < 1000; ++i) {
+        const DWORD observed = waitedMs.load();
+        if (observed <= expected && observed >= expected - 1000) return true;
+        Sleep(1);
+    }
+    return false;
+}
 const MenuRow* Find(const std::vector<MenuRow>& rows, const wchar_t* text) {
     for (const auto& row : rows) if (row.text == text) return &row;
     return nullptr;
@@ -115,6 +134,7 @@ const MenuRow* Find(const std::vector<MenuRow>& rows, const wchar_t* text) {
 int main() {
     static_assert(std::is_same<decltype(g_pollIntervalMs), std::atomic<DWORD>>::value, "interval shared with worker must be atomic");
     ShowMenu();
+    assert(Find(menu, L"Диагностика устройств"));
     auto* interval = Find(menu, L"Интервал обновления");
     assert(interval && interval->children.size() == 3);
     assert(interval->children[2].state & MFS_CHECKED);
@@ -190,12 +210,10 @@ int main() {
     pollGate=CreateEventW(nullptr,TRUE,TRUE,nullptr);
     HANDLE worker=CreateThread(nullptr,0,Worker,nullptr,0,nullptr);
     assert(WaitForSingleObject(polled,1000)==WAIT_OBJECT_0);
-    for (int i=0;i<1000 && waitedMs.load()!=60000;++i) Sleep(1);
-    assert(waitedMs.load()==60000);
+    assert(WaitForInterval(60000));
     SetPollInterval(10);
     assert(WaitForSingleObject(polled,1000)==WAIT_OBJECT_0);
-    for (int i=0;i<1000 && waitedMs.load()!=10000;++i) Sleep(1);
-    assert(waitedMs.load()==10000);
+    assert(WaitForInterval(10000));
     ResetEvent(pollGate); SetEvent(g_refreshEvt);
     assert(WaitForSingleObject(polled,1000)==WAIT_OBJECT_0);
     int blocked=pollCalls.load();
@@ -203,8 +221,7 @@ int main() {
     Sleep(20); assert(pollCalls.load()==blocked && maxActive.load()==1);
     SetEvent(pollGate);
     assert(WaitForSingleObject(polled,1000)==WAIT_OBJECT_0);
-    for (int i=0;i<1000 && waitedMs.load()!=30000;++i) Sleep(1);
-    assert(waitedMs.load()==30000 && maxActive.load()==1);
+    assert(WaitForInterval(30000) && maxActive.load()==1);
     WndProc(nullptr,WM_POWERBROADCAST,PBT_APMRESUMEAUTOMATIC,0);
     assert(timerId==TIMER_DEBOUNCE && timerMs==5000);
     WndProc(nullptr,WM_TIMER,TIMER_DEBOUNCE,0);

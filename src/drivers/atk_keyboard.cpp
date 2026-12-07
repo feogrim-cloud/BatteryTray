@@ -58,7 +58,7 @@ std::wstring KeyboardName(const std::wstring& product) {
 }
 
 bool ReadBattery(const HidColl& c, bool vgn, int& percent, bool& charging) {
-    static USHORT seq = 0;
+    static thread_local USHORT seq = 0;
     seq = (USHORT)(seq % 0xFFFF + 1);
     HidDev d;
     if (!d.Open(c)) return false;
@@ -87,9 +87,9 @@ bool ReadBattery(const HidColl& c, bool vgn, int& percent, bool& charging) {
 }  // namespace
 
 void PollAtkKeyboard(PollContext& ctx) {
-    static ULONGLONG lastAsk = 0;
-    static int lastPercent = -1;
-    static bool lastCharging = false;
+    static thread_local ULONGLONG lastAsk = 0;
+    static thread_local int lastPercent = -1;
+    static thread_local bool lastCharging = false;
     for (USHORT pid : { kCable, kReceiver }) {  // the cable wins when both are connected
         if (ctx.IsClaimed(kVid, pid)) continue;
         bool cable = pid == kCable;

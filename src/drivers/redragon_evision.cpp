@@ -14,7 +14,7 @@ namespace {
 constexpr USHORT kVid = 0x320F, kReceiver = 0x226F;
 
 bool ReadBattery(const HidColl& c, int& percent, bool& charging) {
-    static USHORT seq = 0;
+    static thread_local USHORT seq = 0;
     seq = (USHORT)(seq % 0xFFFF + 1);
     HidDev d;
     if (!d.Open(c)) return false;

@@ -75,9 +75,9 @@ bool QueryBattery(const HidColl& c, int& percent, bool& charging) {
 
 void PollMchoseKeyboard(PollContext& ctx) {
     if (ctx.IsClaimed(kVid, kPid)) return;
-    static ULONGLONG lastAsk = 0;
-    static int lastPercent = -1;
-    static bool lastCharging = false;
+    static thread_local ULONGLONG lastAsk = 0;
+    static thread_local int lastPercent = -1;
+    static thread_local bool lastCharging = false;
 
     std::vector<const HidColl*> cs = ctx.Find(kVid, kPid, [](const HidColl& c) {
         return c.inLen() == 65 && c.outLen() == 65 &&

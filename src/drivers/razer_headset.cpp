@@ -73,7 +73,7 @@ bool Get(HidDev& d, BYTE cls, std::vector<BYTE>& reply) {
 }
 
 struct Cached { ULONGLONG at = 0; DeviceStatus status; bool valid = false; };
-std::map<USHORT, Cached> g_cache;
+thread_local std::map<USHORT, Cached> g_cache;
 
 const wchar_t* Name(USHORT pid) { return (pid == 0x0576 || pid == 0x0577) ? L"Razer BlackShark V3 Pro" : L"Razer BlackShark V3"; }
 // The lower id of each pair is the USB cable, the higher one the wireless receiver (0579 cable / 057A receiver).
@@ -86,7 +86,7 @@ bool Cable(USHORT pid) { return pid == 0x0576 || pid == 0x0579; }
 // Only GET 0x21 (battery) and GET 0x2A (charging) are issued; no settings are modified.
 
 BYTE NextHsSeq() {
-    static BYTE seq = 0;
+    static thread_local BYTE seq = 0;
     return static_cast<BYTE>(0x60 | ((seq++) & 0x1F));
 }
 
@@ -423,7 +423,7 @@ void PollBarracudaX(PollContext& ctx) {
 // Status 02 = success, 01 = busy; anything else (e.g. headset off) is a failure.
 // Protocol from OpenRazer PR #2899, verified on a 057D dongle.
 bool V3xGet(HidDev& d, BYTE cmd, BYTE& value) {
-    static BYTE txid = 0x40;
+    static thread_local BYTE txid = 0x40;
     for (int attempt = 0; attempt < 4; attempt++) {
         std::vector<BYTE> req(64, 0);
         req[0] = 0x07;

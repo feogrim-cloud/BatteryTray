@@ -40,7 +40,7 @@ enum class Reply { Ok, NoReply, Failed };
 // NoReply/Failed are identical for headset
 // For buds, NoReply can imply both buds are in the case
 Reply GetBattery(HidDev& d, size_t minPayload, std::vector<BYTE>& payload) {
-    static USHORT tid = 1;
+    static thread_local USHORT tid = 1;
     if (++tid <= 1) tid = 2;  // tid 1 is used by the dongle's own notifications
     std::vector<BYTE> req(64, 0);
     req[0] = 0x02;

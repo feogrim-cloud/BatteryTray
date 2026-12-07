@@ -49,7 +49,7 @@ struct ChargeTrend {
         return charging;
     }
 };
-std::map<USHORT, ChargeTrend> g_trend;
+thread_local std::map<USHORT, ChargeTrend> g_trend;
 
 bool PollCw(PollContext& ctx, USHORT pid) {
     for (const HidColl* c : ctx.Find(0x04A5, pid, [](const HidColl& c) {

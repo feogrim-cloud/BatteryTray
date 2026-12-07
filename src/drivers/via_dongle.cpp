@@ -158,7 +158,7 @@ struct State {
     ULONGLONG nextTry = 0;  // skip polling until then
     USHORT paired = 0;      // PMO keyboard pid seen behind the dongle
 };
-std::map<USHORT, State> g_state;
+thread_local std::map<USHORT, State> g_state;
 
 void Missed(State& st) {
     ++st.misses;

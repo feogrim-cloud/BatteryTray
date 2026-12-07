@@ -50,7 +50,7 @@ int ReadLevel(const HidColl& c) {
 }  // namespace
 
 void PollAudeze(PollContext& ctx) {
-    static std::map<USHORT, ULONGLONG> firstSeen;  // a headset reports 0% for a moment right after power-on
+    static thread_local std::map<USHORT, ULONGLONG> firstSeen;  // a headset reports 0% for a moment right after power-on
     for (const Model& m : kModels) {
         if (ctx.IsClaimed(kVid, m.pid)) continue;
         auto colls = ctx.Find(kVid, m.pid, [](const HidColl& c) { return c.page() == 0xFF13 && c.usage() == 0x0001 && c.inLen() > 0; });

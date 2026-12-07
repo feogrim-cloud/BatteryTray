@@ -53,7 +53,7 @@ bool BatteryReply(const std::vector<BYTE>& r, BYTE seq, int& percent, bool& char
 void PollDarkrim(PollContext& ctx) {
     constexpr USHORT vid = 0x3654, pid = 0x6901;
     if (ctx.IsClaimed(vid, pid)) return;
-    static BYTE nextSeq = 0;
+    static thread_local BYTE nextSeq = 0;
     for (const HidColl* c : ctx.Find(vid, pid, [](const HidColl& c) {
         return c.iface == 3 && c.page() == 0xFF02 && c.usage() == 2 && c.inLen() == 65 && c.outLen() == 65;
     })) {

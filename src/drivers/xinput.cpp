@@ -171,7 +171,8 @@ void PollXInput(PollContext& ctx) {
         // Pads a vendor driver already reads (e.g. the GameSir Cyclone Pro dongle, which XInput
         // reports as a "Full" Xbox 360 pad) are skipped.
         XInputCapsEx cx{};
-        if (api.capsEx && api.capsEx(1, user, 0, &cx) == ERROR_SUCCESS && cx.vid && ctx.IsClaimed(cx.vid, cx.pid)) continue;
+        const bool haveProduct = api.capsEx && api.capsEx(1, user, 0, &cx) == ERROR_SUCCESS && cx.vid;
+        if (haveProduct && ctx.IsClaimed(cx.vid, cx.pid)) continue;
         XINPUT_BATTERY_INFORMATION pad{};
         const bool hasPad = query(user, BATTERY_DEVTYPE_GAMEPAD, pad);
         for (BYTE type : { (BYTE)BATTERY_DEVTYPE_GAMEPAD, (BYTE)BATTERY_DEVTYPE_HEADSET }) {
@@ -195,6 +196,10 @@ void PollXInput(PollContext& ctx) {
             s.name = type == BATTERY_DEVTYPE_GAMEPAD ? L"Xbox controller " + std::to_wstring(user + 1) : L"Xbox headset";
             s.kind = type == BATTERY_DEVTYPE_GAMEPAD ? DeviceKind::Gamepad : DeviceKind::Headset;
             s.via = L"Xbox Wireless";
+            if (haveProduct) {
+                s.vid = cx.vid;
+                s.pid = cx.pid;
+            }
             switch (bi.BatteryLevel) {
                 case BATTERY_LEVEL_EMPTY:  s.percent = 5;   s.levelText = L"Empty";  break;
                 case BATTERY_LEVEL_LOW:    s.percent = 25;  s.levelText = L"Low";    break;

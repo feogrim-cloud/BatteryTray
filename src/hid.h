@@ -36,6 +36,9 @@ struct HidColl {
     USHORT vid = 0, pid = 0;
     int iface = -1;  // USB interface number (MI_xx in the path), -1 when unknown
     HIDP_CAPS caps{};
+    std::wstring container; // Windows PnP physical container, when available
+    std::wstring pnpName;
+    bool bluetooth = false;
     USHORT page() const { return caps.UsagePage; }
     USHORT usage() const { return caps.Usage; }
     USHORT inLen() const { return caps.InputReportByteLength; }
@@ -44,6 +47,12 @@ struct HidColl {
 };
 
 std::vector<HidColl> EnumHid();
+#ifdef _WIN32
+// Enumerate PnP interfaces without opening them. Each polling worker obtains
+// the HID capabilities for its own receiver, independently of other receivers.
+bool EnumHidPaths(std::vector<HidColl>& out);
+bool ProbeHid(HidColl& coll);
+#endif
 
 class HidDev {
 public:

@@ -143,8 +143,8 @@ bool HasteWireless(const HidColl& c, DeviceStatus& s) {
     // For about 5 s after it powers on the mouse reports 40% instead of its real level (measured 2026-11-17 on
     // a Core Wireless: 40% for 2-5 s, then 70%). A reading inside that settle window is not trusted. The first
     // poll after the app starts assumes the mouse has been on for a while.
-    static ULONGLONG linkUpAt = 0;
-    static bool polled = false;
+    static thread_local ULONGLONG linkUpAt = 0;
+    static thread_local bool polled = false;
     const ULONGLONG kSettleMs = 6000;
     ULONGLONG now = GetTickCount64();
     if (!linked) linkUpAt = 0;

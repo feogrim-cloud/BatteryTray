@@ -14,6 +14,9 @@
 #include <vector>
 
 #include "devices.h"
+#include "poll_scheduler.h"
+#include "poll_diagnostics.h"
+#include "diagnostic_window.h"
 #include "percentage_color.h"
 #include "tray_visibility.h"
 #include "widget.h"
@@ -28,9 +31,10 @@ constexpr UINT_PTR TIMER_WIDGET = 2;
 constexpr DWORD DEFAULT_POLL_INTERVAL_SECONDS = 60;
 constexpr int LOW_BATTERY = 15;
 constexpr UINT PLACEHOLDER_ID = 1;
+constexpr ULONGLONG MAX_UNCERTAIN_MS = 180000;
 
 enum MenuId : UINT {
-    ID_REFRESH = 100, ID_AUTOSTART, ID_EXIT, ID_MODE_WIDGET, ID_MODE_TRAY,
+    ID_REFRESH = 100, ID_AUTOSTART, ID_EXIT, ID_MODE_WIDGET, ID_MODE_TRAY, ID_DIAGNOSTICS,
     ID_INTERVAL_10 = 110, ID_INTERVAL_30, ID_INTERVAL_60,
     ID_MONITOR_AUTO = 200, ID_MONITOR_FIRST, ID_MONITOR_LAST = 999,
     ID_DEVICE_FIRST = 1000, ID_DEVICE_LAST = 0xEFFF
@@ -48,6 +52,7 @@ const wchar_t* kSettingsKey = L"Software\\BatteryTray";
 HINSTANCE g_inst;
 HWND g_hwnd;
 HANDLE g_refreshEvt, g_stopEvt, g_worker;
+bool g_pollShutdownTimedOut = false;
 UINT g_taskbarCreatedMsg;
 bool g_lightTaskbar;
 bool g_wantWidget = true;  // user's choice: taskbar widget (default) or tray icons
@@ -60,6 +65,9 @@ struct TrayEntry {
     UINT uid = 0;
     DeviceStatus st;
     int lastPct = -1;        // last known percentage, kept while the device sleeps
+    ULONGLONG lastMeasurementAt = 0;
+    ULONGLONG confirmedAt = 0;
+    bool pollPending = false;
     bool added = false;
     bool lowWarned = false;
     std::wstring iconSig;    // what the current icon shows, to avoid needless redraws
@@ -324,12 +332,13 @@ std::wstring StatusText(const TrayEntry& e) {
     else if (s.percent >= 0) t = std::to_wstring(s.percent) + L"%";
     else if (e.lastPct >= 0) t = std::to_wstring(e.lastPct) + L"% (последнее показание)";
     else t = L"заряд неизвестен";
+    if (s.temporaryMiss) t += L", временно недоступно";
     if (s.charging) t += L", заряжается";
     if (s.asleep) t += L", спит";
     return t;
 }
 
-void TrayCall(DWORD msg, UINT uid, HICON icon, const std::wstring& tip, const wchar_t* infoTitle = nullptr,
+bool TrayCall(DWORD msg, UINT uid, HICON icon, const std::wstring& tip, const wchar_t* infoTitle = nullptr,
               const std::wstring& info = L"") {
     NOTIFYICONDATAW nid{ sizeof(nid) };
     nid.hWnd = g_hwnd;
@@ -344,11 +353,12 @@ void TrayCall(DWORD msg, UINT uid, HICON icon, const std::wstring& tip, const wc
         CopyTip(nid.szInfo, ARRAYSIZE(nid.szInfo), info);
         nid.dwInfoFlags = NIIF_WARNING;
     }
-    Shell_NotifyIconW(msg, &nid);
+    if (!Shell_NotifyIconW(msg, &nid)) return false;
     if (msg == NIM_ADD) {
         nid.uVersion = NOTIFYICON_VERSION_4;
         Shell_NotifyIconW(NIM_SETVERSION, &nid);
     }
+    return true;
 }
 
 void TrayDelete(UINT uid) {
@@ -367,8 +377,7 @@ void UpdatePlaceholder() {
     for (auto& [k, e] : g_entries) any |= e.added;
     if (!any && !g_placeholder) {
         if (!g_placeholderIcon) g_placeholderIcon = RenderIcon(L"-", -1, Foreground(), Foreground(), true);
-        TrayCall(NIM_ADD, PLACEHOLDER_ID, g_placeholderIcon, std::wstring(kAppName) + L"\n" + kNoDevices);
-        g_placeholder = true;
+        g_placeholder = TrayCall(NIM_ADD, PLACEHOLDER_ID, g_placeholderIcon, std::wstring(kAppName) + L"\n" + kNoDevices);
     } else if (any && g_placeholder) {
         TrayDelete(PLACEHOLDER_ID);
         g_placeholder = false;
@@ -396,12 +405,15 @@ void ApplyEntry(TrayEntry& e) {
     std::wstring info;
     if (s.charging || shown > LOW_BATTERY + 10) e.lowWarned = false;
     if (!s.charging && s.percent >= 0 && s.percent <= LOW_BATTERY && !e.lowWarned) {
-        e.lowWarned = true;
         infoTitle = L"Низкий заряд";
         info = s.name + L": " + std::to_wstring(s.percent) + L"%";
     }
-    TrayCall(e.added ? NIM_MODIFY : NIM_ADD, e.uid, e.icon, tip, infoTitle, info);
-    e.added = true;
+    bool wasAdded = e.added;
+    e.added = TrayCall(wasAdded ? NIM_MODIFY : NIM_ADD, e.uid, e.icon, tip, infoTitle, info);
+    // A failed modify leaves the shell's state uncertain. Clear a possible stale
+    // registration so the next timer can add it again with the same stable id.
+    if (wasAdded && !e.added) TrayDelete(e.uid);
+    if (e.added && infoTitle) e.lowWarned = true;
 }
 
 int KindOrder(DeviceKind k) {  // headset first, then mouse, ... (matches the left-to-right layout)
@@ -441,20 +453,73 @@ void UpdateWidget() {
     widget::SetItems(items, tip);
 }
 
+ULONGLONG MissGraceMs(const DeviceStatus& s) {
+    return s.graceSec > 0 ? std::min(MAX_UNCERTAIN_MS, static_cast<ULONGLONG>(s.graceSec) * 1000) : MAX_UNCERTAIN_MS;
+}
+
+bool UncertaintyExpired(const TrayEntry& e, ULONGLONG now) {
+    return (e.pollPending && now - e.confirmedAt >= MAX_UNCERTAIN_MS) ||
+           (e.st.temporaryMiss && now - e.lastMeasurementAt >= MissGraceMs(e.st));
+}
+
+bool RemoveExpiredEntries(ULONGLONG now) {
+    bool removed = false;
+    for (auto it = g_entries.begin(); it != g_entries.end();) {
+        if (UncertaintyExpired(it->second, now)) {
+            if (it->second.added) TrayDelete(it->second.uid);
+            if (it->second.icon) DestroyIcon(it->second.icon);
+            it = g_entries.erase(it);
+            removed = true;
+        } else ++it;
+    }
+    return removed;
+}
+
 void OnResults(std::vector<DeviceStatus>& results) {
+    const ULONGLONG now = GetTickCount64();
+    RemoveExpiredEntries(now);
     std::map<std::wstring, bool> seen;
+    std::set<std::wstring> explicitlyOff;
+    for (const auto& s : results) if (!s.connected) explicitlyOff.insert(s.key);
     for (auto& s : results) {
         // Off-device rows are diagnostic information, never displayed devices.
-        if (!s.connected) continue;
+        if (explicitlyOff.count(s.key)) continue;
+        auto prior = g_entries.find(s.key);
+        if (s.pollPending) {
+            // Partial snapshots cannot create a device, renew its observation age,
+            // or borrow a reading from a replacement receiver.
+            if (prior != g_entries.end() && prior->second.st.receiverIdentity == s.receiverIdentity &&
+                now - prior->second.confirmedAt < MAX_UNCERTAIN_MS) {
+                prior->second.pollPending = true;
+                seen[s.key] = true;
+            }
+            continue;
+        }
+        if (s.temporaryMiss && (prior == g_entries.end() || s.receiverIdentity.empty() ||
+            prior->second.st.receiverIdentity != s.receiverIdentity || prior->second.lastPct < 0 ||
+            now - prior->second.lastMeasurementAt >= MissGraceMs(s))) continue;
         auto& e = g_entries[s.key];
         if (!e.uid) e.uid = StableId(s.key);
+        if (e.st.receiverIdentity != s.receiverIdentity) e.lastPct = -1;
         e.st = s;
-        if (s.percent >= 0) e.lastPct = s.percent;
+        e.pollPending = false;
+        if (s.temporaryMiss) {
+            // A transport miss provides no sample, charge state or sleep proof.
+            e.st.percent = -1;
+            e.st.charging = e.st.full = e.st.asleep = false;
+            e.st.levelText.clear();
+            e.st.detail.clear();
+        } else {
+            e.confirmedAt = now;
+            if (s.percent >= 0) { e.lastPct = s.percent; e.lastMeasurementAt = now; }
+            else if (!s.asleep) e.lastPct = -1;
+        }
         seen[s.key] = true;
         ApplyEntry(e);
     }
     for (auto it = g_entries.begin(); it != g_entries.end();) {
-        // Missing rows are removed immediately, even if a driver requests sleep grace.
+        // Only explicit receiver evidence can request a bounded temporary miss.
+        // Absent rows (including unplugged receivers) are removed immediately.
         if (!seen.count(it->first)) {
             if (it->second.added) TrayDelete(it->second.uid);
             if (it->second.icon) DestroyIcon(it->second.icon);
@@ -470,6 +535,7 @@ void OnResults(std::vector<DeviceStatus>& results) {
 // Makes the actual display match the chosen mode; falls back to tray icons if the taskbar
 // widget cannot be created (e.g. Explorer not ready yet). Called once a second.
 void Reconcile() {
+    if (RemoveExpiredEntries(GetTickCount64())) UpdateWidget();
     bool alive = g_wantWidget && widget::Alive();
     if (g_wantWidget && !alive) alive = widget::Create(g_inst, g_hwnd, WM_WIDGET_CLICK, g_lightTaskbar);
     if (!g_wantWidget) widget::Destroy();
@@ -481,6 +547,9 @@ void Reconcile() {
         UpdateWidget();
     } else if (g_useWidget) {
         widget::Reposition();
+    } else {
+        for (auto& [k, e] : g_entries) if (!e.added) ApplyEntry(e);
+        UpdatePlaceholder();
     }
 }
 
@@ -504,6 +573,19 @@ void RedrawAll() {
     }
     for (auto& [k, e] : g_entries) { e.iconSig.clear(); ApplyEntry(e); }
     UpdatePlaceholder();
+}
+
+std::wstring DiagnosticText() {
+    std::wstring text = L"BatteryTray 1.1.2 · Опрос каждые " + std::to_wstring(g_pollIntervalMs.load() / 1000)
+        + L" с\r\n\r\nУстройства в последнем опросе\r\n";
+    if (g_entries.empty()) text += std::wstring(kNoDevices) + L"\r\n";
+    for (const auto& pair : g_entries) {
+        const auto& e = pair.second;
+        text += e.st.name + L" [" + e.st.via + L"] — " + StatusText(e);
+        if (!IsVisible(e.st)) text += L" (скрыто в меню)";
+        text += L"\r\n";
+    }
+    return text + L"\r\n" + diagnostics::Text();
 }
 
 void ShowMenu() {
@@ -550,6 +632,7 @@ void ShowMenu() {
     }
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, ID_REFRESH, L"Обновить заряд");
+    AppendMenuW(m, MF_STRING, ID_DIAGNOSTICS, L"Диагностика устройств");
     AppendMenuW(m, MF_STRING | (AutostartEnabled() ? MF_CHECKED : 0), ID_AUTOSTART, L"Запускать вместе с Windows");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, ID_EXIT, L"Выход");
@@ -561,6 +644,7 @@ void ShowMenu() {
     DestroyMenu(m);
     switch (cmd) {
         case ID_REFRESH: SetEvent(g_refreshEvt); break;
+        case ID_DIAGNOSTICS: diagnostic_window::Show(g_inst, g_hwnd, DiagnosticText); break;
         case ID_AUTOSTART: SetAutostart(!AutostartEnabled()); break;
         case ID_MODE_WIDGET: SetMode(true); break;
         case ID_MODE_TRAY: SetMode(false); break;
@@ -592,12 +676,12 @@ void ShowMenu() {
 // ---- worker thread ----------------------------------------------------------------------------
 
 DWORD WINAPI Worker(LPVOID) {
-    for (;;) {
-        auto* v = new std::vector<DeviceStatus>(PollAllDevices());
+    RunDevicePolling(g_stopEvt, g_refreshEvt, g_pollIntervalMs, [](std::vector<DeviceStatus> snapshot) {
+        if (WaitForSingleObject(g_stopEvt, 0) != WAIT_TIMEOUT) return;
+        auto* v = new std::vector<DeviceStatus>(std::move(snapshot));
         if (!PostMessageW(g_hwnd, WM_RESULTS, 0, (LPARAM)v)) delete v;
-        HANDLE hs[2] = { g_stopEvt, g_refreshEvt };
-        if (WaitForMultipleObjects(2, hs, FALSE, g_pollIntervalMs.load()) == WAIT_OBJECT_0) return 0;
-    }
+    });
+    return 0;
 }
 
 void RefreshSoon(UINT ms) { SetTimer(g_hwnd, TIMER_DEBOUNCE, ms, nullptr); }
@@ -650,7 +734,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(h, TIMER_WIDGET);
             widget::Destroy();
             SetEvent(g_stopEvt);
-            if (g_worker) WaitForSingleObject(g_worker, 5000);
+            if (g_worker) g_pollShutdownTimedOut = WaitForSingleObject(g_worker, 3000) != WAIT_OBJECT_0;
             for (auto& [k, e] : g_entries) {
                 if (e.added) TrayDelete(e.uid);
                 if (e.icon) DestroyIcon(e.icon);
@@ -698,7 +782,11 @@ int ListToConsole(bool dump) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
-    if (cmdLine && wcsstr(cmdLine, L"--list")) return ListToConsole(false);
+    if (cmdLine && wcsstr(cmdLine, L"--list")) {
+        const int result = ListToConsole(false);
+        if (HasStalledPollWorkers()) ExitProcess(result);
+        return result;
+    }
     if (cmdLine && wcsstr(cmdLine, L"--dump")) return ListToConsole(true);
     if (cmdLine && wcsstr(cmdLine, L"--quit")) {  // used by the installer before upgrading/uninstalling
         if (HWND w = FindWindowW(kWindowClass, nullptr)) {
@@ -741,6 +829,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+        if (diagnostic_window::window && IsDialogMessageW(diagnostic_window::window, &m)) continue;
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
@@ -749,6 +838,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     if (notify) UnregisterDeviceNotification(notify);
     if (g_worker) CloseHandle(g_worker);
     ReleaseMutex(mutex);
+    CloseHandle(mutex);
+    // A kernel driver may refuse to cancel a synchronous request. Skip CRT
+    // teardown in that case so the waiter cannot race destruction of globals.
+    if (g_pollShutdownTimedOut || HasStalledPollWorkers()) ExitProcess(0);
+    if (g_refreshEvt) CloseHandle(g_refreshEvt);
+    if (g_stopEvt) CloseHandle(g_stopEvt);
     return 0;
 }
 

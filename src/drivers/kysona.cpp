@@ -17,11 +17,60 @@
 #include "drivers.h"
 
 #include <algorithm>
+#include <cwctype>
 
 namespace {
 
 // Redragon uses Compx's own ids, and its receiver only calls itself "2.4G Wireless Receiver".
 bool IsRedragon(USHORT vid, USHORT pid) { return vid == 0x3554 && (pid == 0xF55D || pid == 0xF5D5 || pid == 0xF55E); }
+
+bool IsAuroraId(USHORT vid, USHORT pid) { return vid == 0x3554 && (pid == 0xFB3F || pid == 0xFB40); }
+
+std::wstring LowerName(std::wstring name) {
+    std::transform(name.begin(), name.end(), name.begin(), [](wchar_t ch) { return (wchar_t)std::towlower(ch); });
+    return name;
+}
+
+bool NamesAurora(const std::wstring& name) {
+    const std::wstring model = L"aurora pro";
+    size_t at = name.find(model);
+    if (at == std::wstring::npos) return false;
+    size_t end = at + model.size();
+    return (at == 0 || !std::iswalnum(name[at - 1])) &&
+           (end == name.size() || !std::iswalnum(name[end]));
+}
+
+bool SamePhysicalProduct(const HidColl& a, const HidColl& b) {
+    if (a.vid != b.vid || a.pid != b.pid) return false;
+    // Unknown containers are ambiguous: retain the keyboard veto in that case.
+    return a.container.empty() || b.container.empty() || a.container == b.container;
+}
+
+// Owner reports #626/#673 (FB3F), #719 (FB40), and upstream compx.rs document
+// this exact mouse channel. A same-receiver BY 20-byte channel always vetoes
+// it. FB40 is also sold as Ergo Pro with the identical layout (#895), so that
+// PID additionally needs an explicit Aurora product/PnP identity. FB3F can
+// use its complete documented mouse layout when its product name is generic.
+bool IsAuroraCollection(const HidColl& c, const std::vector<HidColl>& all) {
+    if (c.iface != 1 || c.page() != 0xFF02 || c.usage() != 2 || c.inLen() != 17 || c.outLen() != 17) return false;
+    bool feature = false, mouse = false;
+    for (const auto& sibling : all) {
+        if (!SamePhysicalProduct(c, sibling)) continue;
+        if ((sibling.page() == 0xFF02 || sibling.page() == 0xFF04) && sibling.usage() == 2 &&
+            sibling.inLen() >= 20 && sibling.outLen() >= 20) return false;
+        // Ambiguous interfaces can veto a probe, but cannot positively prove
+        // that the required mouse/feature companions belong to this receiver.
+        if (c.container.empty() || sibling.container != c.container) continue;
+        feature |= sibling.iface == 1 && sibling.page() == 0xFF04 && sibling.usage() == 2 &&
+                   sibling.featLen() == 8 && sibling.inLen() == 0 && sibling.outLen() == 0;
+        mouse |= sibling.page() == 1 && sibling.usage() == 2 && sibling.inLen() == 8 && sibling.outLen() == 0;
+    }
+    const std::wstring product = LowerName(HidProduct(c));
+    const std::wstring pnp = LowerName(c.pnpName);
+    if (product.find(L"ergo") != product.npos || pnp.find(L"ergo") != pnp.npos) return false;
+    if (NamesAurora(product) || NamesAurora(pnp)) return true;
+    return c.pid == 0xFB3F && feature && mouse;
+}
 
 bool IsVxeR1(USHORT vid, USHORT pid) {
     return vid == 0x3554 &&
@@ -71,6 +120,7 @@ bool Query(HidDev& d, BYTE cmd, std::vector<BYTE>& r) {
 }
 
 std::wstring CleanName(std::wstring n, USHORT vid, USHORT pid) {
+    if (IsAuroraId(vid, pid)) return L"IO Aurora Pro";
     if (vid == 0x33E4) return GWolvesModelName(pid);
     if (IsRedragon(vid, pid)) return L"Redragon wireless mouse";  // shared by several models
     if (IsVxeR1(vid, pid)) return L"VXE Dragonfly R1";  // the receivers call themselves "VXE NordicMouse 1K Dongle" etc.
@@ -95,16 +145,17 @@ void PollKysona(PollContext& ctx) {
             // even when they stay unclaimed (ATK app holding the port, mouse asleep).
             if (vid == 0x373B && (pid == 0x11CA || pid == 0x11CB || pid == 0x1203 || pid == 0x1204 || pid == 0x1178)) continue;
             // 3554:FA09 / FB40 are the "BY" keyboard receivers (AULA, MCHOSE, also used by the Redragon
-            // K673) that aula.cpp handles. Their FF02:0002 collection passes the size check below, so a
+            // K673) that aula.cpp handles. Their FF02:0002 collection passes the generic size check, so a
             // keyboard aula.cpp could not read got two mouse frames every poll, which kept a K673 from
-            // going to sleep (issue #191). Never send them mouse frames.
-            if (vid == 0x3554 && (pid == 0xFA09 || pid == 0xFB40)) continue;
+            // going to sleep (issue #191). FB40 is opened only through IsAuroraCollection's narrow gate.
+            if (vid == 0x3554 && pid == 0xFA09) continue;
             // Same for HECATE headsets (G2 Wireless 7.1, issue #1358): mouse frames only go to HECATE mouse ids.
             if (vid == 0x35BB && !IsHecateMouse(pid)) continue;
             // Kysona exposes a dedicated 17-byte collection; ATK / VXE receivers put report 08 in a
             // vendor collection that also carries larger reports. The checksummed reply filters out
             // anything that does not speak this protocol.
-            auto colls = ctx.Find(vid, pid, [](const HidColl& c) {
+            auto colls = ctx.Find(vid, pid, [&](const HidColl& c) {
+                if (IsAuroraId(vid, pid)) return IsAuroraCollection(c, ctx.colls);
                 return (c.outLen() == 17 && c.inLen() == 17) || (c.page() >= 0xFF00 && c.outLen() >= 17 && c.inLen() >= 17);
             });
             // The battery channel is FF02:0002 where it exists; try it before the other vendor collections.
@@ -124,14 +175,18 @@ void PollKysona(PollContext& ctx) {
                 if ((!answered || s.connected) && Query(d, 0x04, r)) {
                     answered = true;
                     s.connected = true;
-                    if (r[6] <= 100) s.percent = r[6];
-                    s.charging = r[7] != 0;
-                    s.millivolts = (r[8] << 8) | r[9];
+                    if (IsAuroraId(vid, pid) && r[6] > 100) {
+                        s.asleep = true;
+                    } else {
+                        if (r[6] <= 100) s.percent = r[6];
+                        s.charging = r[7] != 0;
+                        s.millivolts = (r[8] << 8) | r[9];
+                    }
                 } else if (answered && s.connected) {
                     s.asleep = true;  // the receiver says online but the mouse did not answer: keep the last value
                 }
                 if (!answered) continue;
-                if (!s.connected) {
+                if (!s.connected && !IsAuroraId(vid, pid)) {
                     ctx.Claim(vid, pid);
                     break;
                 }

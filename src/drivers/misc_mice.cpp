@@ -145,10 +145,10 @@ struct XentaListener {
     int ardorCandidateCount = 0;
     ULONGLONG ardorConfirmedAt = 0;
 };
-std::map<std::wstring, XentaListener> g_xenta;  // by collection path
+thread_local std::map<std::wstring, XentaListener> g_xenta;  // by collection path
 
 void PollXenta(PollContext& ctx) {
-    const USHORT pids[] = { 0xFA60, 0xFA65, 0xFA55, 0x2155 };
+    const USHORT pids[] = { 0xFA60, 0xFA65, 0xFA55, 0x2155, 0x2015 };
     std::set<std::wstring> present;
     for (USHORT pid : pids) {
         if (ctx.IsClaimed(0x1D57, pid)) continue;
@@ -160,13 +160,16 @@ void PollXenta(PollContext& ctx) {
                 l.dev = std::make_unique<HidDev>();
                 if (!l.dev->OpenReadOnly(*c)) { g_xenta.erase(c->path); continue; }
             }
-            // Take everything queued since the last poll; a new listener waits for two frames.
-            ULONGLONG until = GetTickCount64() + (fresh ? 5000 : 0);
+            // A noisy or continuously streaming receiver must not monopolise a
+            // polling worker. Cap all reports, including malformed ones, and
+            // bound the entire drain as well as each individual read.
+            ULONGLONG until = GetTickCount64() + (fresh ? 5000 : 150);
             std::vector<BYTE> r;
             int got = 0;
-            while (true) {
-                int wait = fresh && got < 2 ? (int)std::max<LONGLONG>(1, (LONGLONG)until - (LONGLONG)GetTickCount64()) : 30;
-                if (fresh && got < 2 && (LONGLONG)until - (LONGLONG)GetTickCount64() <= 0) break;
+            for (int reports = 0; reports < 64; ++reports) {
+                int left = (int)((LONGLONG)until - (LONGLONG)GetTickCount64());
+                if (left <= 0) break;
+                int wait = fresh && got < 2 ? left : std::min(30, left);
                 if (l.dev->Read(r, wait) < 5) break;
                 xenta_protocol::BatteryReport frame;
                 if (!xenta_protocol::ParseBatteryReport(r, frame)) continue;
@@ -200,16 +203,24 @@ void PollXenta(PollContext& ctx) {
                 GetTickCount64() - l.ardorConfirmedAt <= 45000;
             if (l.last.empty()) continue;
             if (!ardorActive && GetTickCount64() - l.lastFrameAt > 15000) continue;  // other Xenta / stale
-            bool cable = pid == 0xFA55 || pid == 0x2155;
+            bool cable = pid == 0xFA55 || pid == 0x2155 || pid == 0x2015;
             xenta_protocol::BatteryReport frame;
             if (!xenta_protocol::ParseBatteryReport(l.last, frame)) continue;
             BYTE code = frame.model, st = frame.state, level = frame.level;
+            // The newly supported 2015 cable is evidenced only for model 47;
+            // do not route any other model through the generic cable branch.
+            if (pid == 0x2015 && code != 0x47) continue;
+            // Model markers are not globally unique across Xenta products.
+            const bool nova = code == 0x47 && (pid == 0xFA60 || pid == 0x2015);
+            // A cached pair confirms identity, not a new measurement. Returning
+            // no row lets the coordinator retain the last reading as a miss.
+            if (nova && got == 0) continue;
             const XentaModel* model = nullptr;
             for (const auto& m : kXentaModels)
                 if (m.code == code) model = &m;
             DeviceStatus s;
             s.key = L"xenta:" + Hex4(pid);
-            s.name = model ? model->name : L"Wireless mouse";
+            s.name = nova ? L"IO Nova SE" : model ? model->name : L"Wireless mouse";
             s.kind = DeviceKind::Mouse;
             s.via = cable ? L"USB cable" : L"2.4 GHz receiver";
             bool agreed = l.prev == l.last;
@@ -219,7 +230,16 @@ void PollXenta(PollContext& ctx) {
             int ardorPct = (pid == 0xFA60 && !cable)
                 ? ArdorFuryV2Percent(l.last.data(), l.last.size()) : -1;
             const bool delux = pid == 0xFA65 && (code == 0x30 || code == 0x50);
-            if (delux) {
+            if (nova) {
+                // issue #172 / upstream attackshark.rs: the cable itself pushes
+                // 03 47 40 03 64. Preserve its reported (approximate on power)
+                // percentage in states 01/02/03; 02 means external power, not
+                // necessarily 100%. Require the usual two matching reports.
+                if (agreed && st >= 1 && st <= 3 && level <= 100) {
+                    s.percent = level;
+                    s.charging = st == 3;
+                }
+            } else if (delux) {
                 if (st == 0x02) s.percent = 100;
                 else if (st == 0x03) {
                     s.charging = true;
@@ -349,7 +369,7 @@ void PollAjazzAj139(PollContext& ctx) {
 // Wraith W1: see the header. Once a dongle has answered as a W1, it stays one for the rest of the run, so
 // a W1 that is asleep (no device-info reply) is not handed to the Incott driver.
 void PollWraithW1(PollContext& ctx) {
-    static int knownModel[2] = { 0, 0 };  // 522C, 622C: last W1 model code seen (0 = not a W1 yet)
+    static thread_local int knownModel[2] = { 0, 0 };  // 522C, 622C: last W1 model code seen (0 = not a W1 yet)
     for (USHORT pid : { (USHORT)0x522C, (USHORT)0x622C }) {
         if (ctx.IsClaimed(0x093A, pid)) continue;
         int& model = knownModel[pid == 0x622C];
@@ -477,7 +497,7 @@ void PollIncott(PollContext& ctx) {
 }
 
 void PollDeluxM800(PollContext& ctx) {
-    static BYTE seq = 0;
+    static thread_local BYTE seq = 0;
     for (USHORT pid : { (USHORT)0x5B2E, (USHORT)0x5B2F }) {
         if (ctx.IsClaimed(0x248A, pid)) continue;
         for (const HidColl* c : ctx.Find(0x248A, pid, [](const HidColl& c) {

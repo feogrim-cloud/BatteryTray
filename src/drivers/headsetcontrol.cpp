@@ -3,6 +3,7 @@
 // on PATH, it is run with `-o json` and any headset not already handled here is added.
 #include "drivers.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -119,8 +120,9 @@ std::wstring FindExe() {
     return L"";
 }
 
-// Runs the command line and returns its stdout (empty on failure or after `timeoutMs`).
-std::string Run(std::wstring cmd, int timeoutMs) {
+// Runs the command line and returns stdout. Cancel only the process this call started.
+std::string Run(std::wstring cmd, DWORD timeoutMs, const std::atomic<bool>* stop) {
+    if (stop && stop->load()) return {};
     SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
     HANDLE rd, wr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) return "";
@@ -135,20 +137,24 @@ std::string Run(std::wstring cmd, int timeoutMs) {
     CloseHandle(wr);
     std::string out;
     if (ok) {
-        ULONGLONG end = GetTickCount64() + timeoutMs;
+        const ULONGLONG end = GetTickCount64() + timeoutMs;
+        constexpr size_t limit = 1 << 20;
         char buf[4096];
-        for (;;) {
+        while (!(stop && stop->load()) && GetTickCount64() < end && out.size() <= limit) {
             DWORD avail = 0;
             if (!PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr)) break;  // pipe closed: process done
             if (avail) {
                 DWORD n = 0;
-                if (!ReadFile(rd, buf, sizeof(buf), &n, nullptr) || !n) break;
+                if (!ReadFile(rd, buf, std::min<DWORD>(avail, sizeof(buf)), &n, nullptr) || !n) break;
                 out.append(buf, n);
-                if (out.size() > (1 << 20)) break;
-                continue;
+            } else {
+                Sleep(20);
             }
-            if ((LONGLONG)end - (LONGLONG)GetTickCount64() <= 0) { TerminateProcess(pi.hProcess, 1); out.clear(); break; }
-            Sleep(20);
+        }
+        if ((stop && stop->load()) || GetTickCount64() >= end || out.size() > limit) {
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 500);
+            out.clear();
         }
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -210,6 +216,6 @@ void PollHeadsetControl(PollContext& ctx) {
     if (cmd.empty()) return;
     // PollAllDevices runs on the worker thread. Fetch this poll's result so a
     // headset that just disconnected disappears at the next completed refresh.
-    for (const HscDevice& h : Parse(Run(cmd, 30000)))
+    for (const HscDevice& h : Parse(Run(cmd, 30000, ctx.stop)))
         if (!ctx.IsClaimed(h.vid, h.pid)) ctx.Add(h.status, h.vid, h.pid);
 }

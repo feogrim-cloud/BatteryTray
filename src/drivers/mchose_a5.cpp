@@ -102,7 +102,7 @@ int Query(const HidColl& c, int& level, bool& charging) {
 }  // namespace
 
 void PollMchoseA5(PollContext& ctx) {
-    static std::set<USHORT> answered;  // a silent receiver is only shown as asleep once its mouse has answered
+    static thread_local std::set<USHORT> answered;  // a silent receiver is only shown as asleep once its mouse has answered
     for (const Model& m : kModels) {
         if (ctx.IsClaimed(kVid, m.pid)) continue;
         auto colls = ctx.Find(kVid, m.pid, [](const HidColl& c) { return c.page() == 0xFFFF && c.featLen() >= 65; });

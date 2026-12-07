@@ -475,7 +475,7 @@ void PollSc580(PollContext& ctx) {
 void PollAula(PollContext& ctx) {
     PollSc580(ctx);
 
-    static ReceiverState states[std::size(kReceivers)];
+    static thread_local ReceiverState states[std::size(kReceivers)];
     for (size_t i = 0; i < std::size(kReceivers); i++) {
         USHORT vid = kReceivers[i].vid, pid = kReceivers[i].pid;
         ReceiverState& st = states[i];

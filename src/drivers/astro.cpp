@@ -66,13 +66,13 @@ struct CachedState {
     bool charging = false;
     bool docked = false;
 };
-std::map<USHORT, CachedState> g_cache;
+thread_local std::map<USHORT, CachedState> g_cache;
 
 // Gen 4 bases declare report ID 02, so the frame [02][cmd] is written as-is. Some Gen 3 base
 // firmware (9886:0015, TXDP01) declares no report ID: Windows then rejects a buffer starting with
 // 02, and the same frame has to be sent behind a 00 report-ID byte. Remember what works per PID.
 enum class Framing { Unknown, ReportId02, NoReportId };
-std::map<USHORT, Framing> g_framing;
+thread_local std::map<USHORT, Framing> g_framing;
 
 enum class QResult { Ok, Error, NoReply, WriteFailed };
 

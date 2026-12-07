@@ -1,4 +1,4 @@
-Battery Tray 1.1.1.0 - Windows x64
+Battery Tray 1.1.2.0 - Windows x64
 
 Requirements:
 - Visual Studio 2019 Build Tools or later, Desktop development with C++
@@ -24,13 +24,13 @@ visibility, Delux, Bluetooth and HeadsetControl refresh regressions.
 Asserts remain enabled. The optional HeadsetControl runtime helper is not needed
 for these tests; the refresh test builds its own controlled fixture executable.
 
-Application resource and manifest version: 1.1.1.0.
+Application resource and manifest version: 1.1.2.0.
 The supplied executable is unsigned. Build output alone cannot establish
 compatibility with every hardware/firmware combination.
 
 Release packaging (after building the final BatteryTray.exe):
   python scripts/package-release.py --confirm-final-exe
-The sibling BatteryTray-1.1.1-release folder must already contain the official
+The sibling BatteryTray-1.1.2-release folder must already contain the official
 headsetcontrol.exe 4.3.0, its headsetcontrol-4.3.0.tar.gz corresponding source,
 README-RU.txt, THIRD_PARTY_NOTICES.txt and LICENSE.txt.
 The script packages the complete current source tree, including installer and
@@ -42,7 +42,7 @@ The optional /PORTABLE=1 installer parameter only unpacks the payload and skips
 shortcuts, autostart, uninstaller registration and application launch.
 The default application polling interval remains 60 seconds.
 
-To prepare the sibling BatteryTray-1.1.1-release folder from a clean checkout:
+To prepare the sibling BatteryTray-1.1.2-release folder from a clean checkout:
 copy README-RU.txt and THIRD_PARTY_NOTICES.txt from the repository root, and
 copy LICENSE to LICENSE.txt. From the official HeadsetControl 4.3.0 release
 (https://github.com/Sapd/HeadsetControl/releases/tag/4.3.0) use the Windows

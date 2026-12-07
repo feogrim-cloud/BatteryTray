@@ -49,7 +49,7 @@ int Command(HidDev& d, BYTE cmd, BYTE target, std::vector<BYTE>& r) {
 }  // namespace
 
 void PollEndgame(PollContext& ctx) {
-    static std::map<std::wstring, const wchar_t*> lastName;  // by dongle path: the mouse only identifies itself while awake
+    static thread_local std::map<std::wstring, const wchar_t*> lastName;  // by dongle path: the mouse only identifies itself while awake
     if (ctx.IsClaimed(kVid, kDongle4K)) return;
     for (const HidColl* c : ctx.Find(kVid, kDongle4K, [](const HidColl& c) { return c.page() == 0xFF01 && c.usage() == 0x0002 && c.featLen() >= 64; })) {
         HidDev d;

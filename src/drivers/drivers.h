@@ -2,12 +2,14 @@
 // Each driver looks at the enumerated HID collections, talks to the devices it recognises and
 // appends what it finds. A driver claims a device (vendor/product id) once it has handled it so
 // that the generic fallbacks further down the chain do not report it twice.
+#include <atomic>
 #include <set>
 #include <utility>
 #include <vector>
 
 #include "../devices.h"
 #include "../hid.h"
+#include "../poll_diagnostics.h"
 
 struct PollContext
 {
@@ -15,6 +17,7 @@ struct PollContext
     std::set<std::pair<USHORT, USHORT>> claimed;
     std::set<std::wstring> btContainers; // container ids PollBluetooth already reported
     std::vector<DeviceStatus> out;
+    const std::atomic<bool>* stop = nullptr;
 
     bool IsClaimed(USHORT vid, USHORT pid) const { return claimed.count({vid, pid}) != 0; }
     void Claim(USHORT vid, USHORT pid) { claimed.insert({vid, pid}); }
@@ -22,6 +25,21 @@ struct PollContext
     {
         out.push_back(s);
         if (!out.back().vid) out.back().vid = vid;
+        if (!out.back().pid) out.back().pid = pid;
+        if (out.back().receiverIdentity.empty()) {
+            std::wstring container;
+            bool ambiguous = false;
+            for (const auto& c : colls) {
+                if (c.vid != vid || c.pid != pid) continue;
+                if (c.container.empty() || (!container.empty() && container != c.container)) {
+                    ambiguous = true;
+                    break;
+                }
+                container = c.container;
+            }
+            if (!ambiguous) out.back().receiverIdentity = std::move(container);
+        }
+        diagnostics::Result(vid, pid, out.back());
         Claim(vid, pid);
     }
     // A device key that stays the same when the receiver moves to another USB port (HID paths change

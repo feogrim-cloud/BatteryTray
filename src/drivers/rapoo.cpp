@@ -64,7 +64,7 @@ bool IsLegacyVT3Pro(USHORT pid) {
 
 // Keep open handles between polls (like PollXenta) so Windows buffers passive status reports
 // arriving during the 60 s refresh interval instead of missing mice whose push interval is >5 s.
-std::map<std::wstring, std::unique_ptr<HidDev>> g_rapoo;  // by collection path
+thread_local std::map<std::wstring, std::unique_ptr<HidDev>> g_rapoo;  // by collection path
 
 bool DrainQueued(HidDev& d, Rapoo::Battery& battery, Rapoo::Profile profile) {
     bool got = false;
