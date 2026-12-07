@@ -1,0 +1,249 @@
+[
+  {
+    "sources": [
+      "tests/aula_mouse_driver_test.cpp",
+      "src/drivers/aula_mouse.cpp"
+    ],
+    "name": "aula_mouse_driver_test"
+  },
+  {
+    "sources": [
+      "tests/darkrim_driver_test.cpp",
+      "src/drivers/darkrim.cpp"
+    ],
+    "name": "darkrim_driver_test"
+  },
+  {
+    "sources": [
+      "tests/nuphy_driver_test.cpp",
+      "src/drivers/nuphy.cpp"
+    ],
+    "name": "nuphy_driver_test"
+  },
+  {
+    "sources": [
+      "tests/maono_driver_test.cpp",
+      "src/drivers/maono.cpp"
+    ],
+    "name": "maono_driver_test"
+  },
+  {
+    "sources": [
+      "tests/astro_driver_test.cpp",
+      "src/drivers/astro.cpp"
+    ],
+    "name": "astro_driver_test"
+  },
+  {
+    "sources": [
+      "tests/steelseries_mouse_test.cpp",
+      "src/drivers/steelseries.cpp"
+    ],
+    "name": "steelseries_mouse_test"
+  },
+  {
+    "sources": [
+      "tests/rapoo_protocol_test.cpp"
+    ],
+    "name": "rapoo_protocol_test"
+  },
+  {
+    "sources": [
+      "tests/rapoo_driver_test.cpp",
+      "src/drivers/rapoo.cpp"
+    ],
+    "name": "rapoo_driver_test"
+  },
+  {
+    "sources": [
+      "tests/rawm_protocol_test.cpp"
+    ],
+    "name": "rawm_protocol_test"
+  },
+  {
+    "sources": [
+      "tests/rawm_driver_test.cpp",
+      "src/drivers/rawm.cpp"
+    ],
+    "name": "rawm_driver_test"
+  },
+  {
+    "sources": [
+      "tests/ninjutso_driver_test.cpp",
+      "src/drivers/ninjutso.cpp"
+    ],
+    "name": "ninjutso_driver_test"
+  },
+  {
+    "sources": [
+      "tests/cherry_driver_test.cpp",
+      "src/drivers/cherry.cpp"
+    ],
+    "name": "cherry_driver_test"
+  },
+  {
+    "sources": [
+      "tests/cherry_xtrfy_driver_test.cpp",
+      "src/drivers/cherry.cpp"
+    ],
+    "name": "cherry_xtrfy_driver_test"
+  },
+  {
+    "sources": [
+      "tests/ninjutso_cable_test.cpp",
+      "src/drivers/ninjutso.cpp"
+    ],
+    "name": "ninjutso_cable_test"
+  },
+  {
+    "sources": [
+      "tests/machenike_driver_test.cpp",
+      "src/drivers/machenike.cpp"
+    ],
+    "name": "machenike_driver_test"
+  },
+  {
+    "sources": [
+      "tests/niceboy_driver_test.cpp",
+      "src/drivers/niceboy.cpp"
+    ],
+    "name": "niceboy_driver_test"
+  },
+  {
+    "sources": [
+      "tests/redragon_evision_driver_test.cpp",
+      "src/drivers/redragon_evision.cpp"
+    ],
+    "name": "redragon_evision_driver_test"
+  },
+  {
+    "sources": [
+      "tests/alienware_driver_test.cpp",
+      "src/drivers/alienware.cpp"
+    ],
+    "name": "alienware_driver_test"
+  },
+  {
+    "sources": [
+      "tests/mchose_modern_driver_test.cpp",
+      "src/drivers/mchose_modern.cpp"
+    ],
+    "name": "mchose_modern_driver_test"
+  },
+  {
+    "sources": [
+      "tests/vgn_driver_test.cpp",
+      "src/drivers/vgn.cpp"
+    ],
+    "name": "vgn_driver_test"
+  },
+  {
+    "sources": [
+      "tests/vaxee_driver_test.cpp",
+      "src/drivers/vaxee.cpp"
+    ],
+    "name": "vaxee_driver_test"
+  },
+  {
+    "sources": [
+      "tests/finalmouse_driver_test.cpp",
+      "src/drivers/finalmouse.cpp"
+    ],
+    "name": "finalmouse_driver_test"
+  },
+  {
+    "sources": [
+      "tests/keychron_driver_test.cpp",
+      "src/drivers/keychron.cpp"
+    ],
+    "name": "keychron_driver_test"
+  },
+  {
+    "sources": [
+      "tests/hyperx_haste_driver_test.cpp",
+      "src/drivers/hyperx.cpp"
+    ],
+    "name": "hyperx_haste_driver_test"
+  },
+  {
+    "sources": [
+      "tests/hyperx_cloud_flight_s_driver_test.cpp",
+      "src/drivers/hyperx.cpp"
+    ],
+    "name": "hyperx_cloud_flight_s_driver_test"
+  },
+  {
+    "sources": [
+      "tests/aula_sc580_test.cpp",
+      "src/drivers/aula.cpp"
+    ],
+    "name": "aula_sc580_test"
+  },
+  {
+    "sources": [
+      "tests/hyperx_stinger_driver_test.cpp",
+      "src/drivers/hyperx.cpp"
+    ],
+    "name": "hyperx_stinger_driver_test"
+  },
+  {
+    "sources": [
+      "tests/galaxy_buds_protocol_test.cpp"
+    ],
+    "name": "galaxy_buds_protocol_test"
+  },
+  {
+    "sources": [
+      "tests/logitech_g435_0adf_test.cpp"
+    ],
+    "name": "logitech_g435_0adf_test"
+  },
+  {
+    "sources": [
+      "tests/xenta_protocol_test.cpp",
+      "src/drivers/xenta_protocol.cpp"
+    ],
+    "name": "xenta_protocol_test"
+  },
+  {
+    "sources": [
+      "tests/xbox_bluetooth_identity_test.cpp"
+    ],
+    "name": "xbox_bluetooth_identity_test"
+  },
+  {
+    "sources": [
+      "tests/jabra_driver_test.cpp",
+      "src/drivers/jabra.cpp"
+    ],
+    "name": "jabra_driver_test"
+  },
+  {
+    "sources": [
+      "tests/gamesir_ble_protocol_test.cpp"
+    ],
+    "name": "gamesir_ble_protocol_test"
+  },
+  {
+    "sources": [
+      "tests/semico_driver_test.cpp",
+      "src/drivers/semico.cpp"
+    ],
+    "name": "semico_driver_test"
+  },
+  {
+    "sources": [
+      "tests/arbiter_driver_test.cpp",
+      "src/drivers/arbiter.cpp",
+      "src/drivers/lamzu.cpp"
+    ],
+    "name": "arbiter_driver_test"
+  },
+  {
+    "sources": [
+      "tests/steelseries_driver_test.cpp",
+      "src/drivers/steelseries.cpp"
+    ],
+    "name": "steelseries_driver_test"
+  }
+]

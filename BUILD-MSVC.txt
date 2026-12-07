@@ -1,0 +1,53 @@
+Battery Tray 1.1.1.0 - Windows x64
+
+Requirements:
+- Visual Studio 2019 Build Tools or later, Desktop development with C++
+- Windows 10 SDK (verified: 10.0.19041.0, MSVC 14.29)
+- Python 3 for the two source-level polling integration tests only
+
+From a normal command prompt in this directory:
+  build-msvc.cmd test
+  build-msvc.cmd
+
+The script discovers Visual Studio with vswhere and selects the x64 environment.
+Output: BatteryTray.exe. The C++ runtime is linked statically (/MT).
+No vendor programs, .NET, runtime installation or elevated rights are needed.
+
+The build compiles main.cpp/widget.cpp, device scanning and its original HID,
+diagnostic and translation dependencies, plus EVERY src/drivers/*.cpp file.
+The upstream updater, battery history and unrelated GUI entrypoints are excluded.
+Driver discovery/order is preserved in src/devices.cpp; no driver placeholders.
+
+The test command runs simulated HID/protocol regressions without writing to
+physical devices, keyboard receiver/charging checks, the custom percentage,
+visibility, Delux, Bluetooth and HeadsetControl refresh regressions.
+Asserts remain enabled. The optional HeadsetControl runtime helper is not needed
+for these tests; the refresh test builds its own controlled fixture executable.
+
+Application resource and manifest version: 1.1.1.0.
+The supplied executable is unsigned. Build output alone cannot establish
+compatibility with every hardware/firmware combination.
+
+Release packaging (after building the final BatteryTray.exe):
+  python scripts/package-release.py --confirm-final-exe
+The sibling BatteryTray-1.1.1-release folder must already contain the official
+headsetcontrol.exe 4.3.0, its headsetcontrol-4.3.0.tar.gz corresponding source,
+README-RU.txt, THIRD_PARTY_NOTICES.txt and LICENSE.txt.
+The script packages the complete current source tree, including installer and
+all scripts/resources/tests, excluding build caches and generated binaries.
+  ISCC.exe installer\BatteryTray.iss
+Inno Setup 7 builds the x64 installer with the same AppId as 1.1.0.
+Set ISCC.exe's /DPayloadDir if using a different staged payload location.
+The optional /PORTABLE=1 installer parameter only unpacks the payload and skips
+shortcuts, autostart, uninstaller registration and application launch.
+The default application polling interval remains 60 seconds.
+
+To prepare the sibling BatteryTray-1.1.1-release folder from a clean checkout:
+copy README-RU.txt and THIRD_PARTY_NOTICES.txt from the repository root, and
+copy LICENSE to LICENSE.txt. From the official HeadsetControl 4.3.0 release
+(https://github.com/Sapd/HeadsetControl/releases/tag/4.3.0) use the Windows
+x86_64 executable as headsetcontrol.exe and the corresponding source archive
+as headsetcontrol-4.3.0.tar.gz. Exact copies of both are also inside the
+published BatteryTray portable ZIP. package-release.py verifies both hashes.
+For an installer verification, run python scripts/verify-release.py. It uses
+a new directory under release-verification next to the repository.

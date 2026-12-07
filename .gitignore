@@ -1,0 +1,10 @@
+/build/
+/build-settings/
+/BatteryTray.exe
+*.obj
+*.pdb
+*.ilk
+*.res
+*.pyc
+__pycache__/
+.vs/
