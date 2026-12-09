@@ -1,13 +1,13 @@
 ; Compile with Inno Setup 7. The payload is the portable release, unpacked as-is.
 #ifndef PayloadDir
-  #define PayloadDir "..\..\BatteryTray-1.1.3-release"
+  #define PayloadDir "..\..\BatteryTray-1.1.4-release"
 #endif
 
 [Setup]
 AppId={{DA50178E-AF93-4C29-90AD-E12EF85CF2C0}
 AppName=BatteryTray
-AppVersion=1.1.3
-VersionInfoVersion=1.1.3.0
+AppVersion=1.1.4
+VersionInfoVersion=1.1.4.0
 VersionInfoDescription=Установка BatteryTray
 DefaultDirName={localappdata}\Programs\BatteryTray
 PrivilegesRequired=lowest
@@ -23,7 +23,7 @@ Uninstallable=not PortableMode
 AppMutex={code:UninstallMutex}
 SetupMutex=BatteryTrayInstaller
 OutputDir=..\..
-OutputBaseFilename=BatteryTray-1.1.3-x64-Setup
+OutputBaseFilename=BatteryTray-1.1.4-x64-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -38,7 +38,7 @@ Source: "{#PayloadDir}\headsetcontrol.exe"; DestDir: "{app}"; Flags: ignoreversi
 Source: "{#PayloadDir}\README-RU.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#PayloadDir}\BatteryTray-1.1.3-source.zip"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\BatteryTray-1.1.4-source.zip"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\headsetcontrol-4.3.0.tar.gz"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\SHA256SUMS.txt"; DestDir: "{app}"; Flags: ignoreversion
 

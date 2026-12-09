@@ -1,4 +1,4 @@
-"""Package the confirmed BatteryTray 1.1.3 binary and its current corresponding source."""
+"""Package the confirmed BatteryTray 1.1.4 binary and its current corresponding source."""
 from pathlib import Path
 import argparse
 import ctypes
@@ -10,7 +10,7 @@ import struct
 import sys
 import zipfile
 
-VERSION = "1.1.3"
+VERSION = "1.1.4"
 REPO = Path(__file__).resolve().parents[1]
 SOURCE_NAME = "BatteryTray-" + VERSION + "-source.zip"
 HELPER_SHA256 = "e371da043710ddb8fc70af77f2ccad1cd03f8c6f49ba423e08764ad7a94a3c40"
@@ -59,8 +59,8 @@ def package(stage, output):
     binary = REPO / "BatteryTray.exe"
     if not binary.is_file():
         raise FileNotFoundError("Final BatteryTray.exe has not been built")
-    if file_version(binary) != (1, 1, 3, 0):
-        raise ValueError("Final executable must have version 1.1.3.0")
+    if file_version(binary) != (1, 1, 4, 0):
+        raise ValueError("Final executable must have version 1.1.4.0")
     data = binary.read_bytes()
     pe = struct.unpack_from("<I", data, 0x3c)[0]
     if data[pe:pe+4] != b"PE\0\0" or struct.unpack_from("<H", data, pe+4)[0] != 0x8664:
@@ -101,7 +101,7 @@ def package(stage, output):
         for name in PAYLOAD:
             if archive.read(name) != (stage/name).read_bytes():
                 raise ValueError("Release ZIP byte mismatch: " + name)
-    return {"version":"1.1.3.0", "zip":str(output), "zip_sha256":sha(output),
+    return {"version":"1.1.4.0", "zip":str(output), "zip_sha256":sha(output),
             "zip_bytes":output.stat().st_size, "source_files":len(files), "crc_ok":True,
             "source_matches_current_tree":True, "all_payload_bytes_match":True, "hashes":hashes}
 

@@ -19,8 +19,8 @@ bool g_light, g_hover;
 bool g_layoutFits = true;
 std::vector<WidgetItem> g_items;
 std::wstring g_tipText;
-RECT g_lastTray{}, g_lastBar{};
-int g_lastW = -1, g_lastDpi = 0;
+RECT g_lastBar{};
+int g_lastX = -1, g_lastW = -1, g_lastDpi = 0;
 SIZE g_size{};
 
 const wchar_t* kClass = L"BatteryTrayWidget";
@@ -144,6 +144,45 @@ HFONT MakeFont(int px, int weight, const wchar_t* face, const wchar_t* fallback)
         DeleteObject(h);
     }
     return nullptr;
+}
+
+// The secondary XAML taskbar may expose neither a tray nor a clock HWND.
+// Estimate the left edge of its right-aligned clock using the user's locale.
+int SecondaryClockWidth(int dpi) {
+    DWORD seconds = 0, scale = 100, bytes = sizeof(DWORD);
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                 L"ShowSecondsInSystemClock", RRF_RT_REG_DWORD, nullptr, &seconds, &bytes);
+    bytes = sizeof(DWORD);
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Accessibility",
+                 L"TextScaleFactor", RRF_RT_REG_DWORD, nullptr, &scale, &bytes);
+    const int fontHeight = MulDiv(12 * std::clamp<DWORD>(scale, 100, 225), dpi, 9600);
+    wchar_t time[128]{}, date[256]{};
+    int timeLength = GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, seconds ? 0 : TIME_NOSECONDS,
+                                     nullptr, nullptr, time, ARRAYSIZE(time));
+    int dateLength = GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_SHORTDATE,
+                                     nullptr, nullptr, date, ARRAYSIZE(date), nullptr);
+    const int fallback = MulDiv(80, dpi, 96);
+    if (!timeLength || !dateLength) return fallback;
+
+    static std::wstring lastTime, lastDate;
+    static int lastHeight = 0, lastTextWidth = 0;
+    if (lastHeight != fontHeight || lastTime != time || lastDate != date) {
+        HDC dc = CreateCompatibleDC(nullptr);
+        HFONT font = MakeFont(fontHeight, FW_NORMAL, L"Segoe UI Variable Text", L"Segoe UI");
+        HGDIOBJ original = dc && font ? SelectObject(dc, font) : nullptr;
+        SIZE timeSize{}, dateSize{};
+        bool measured = original && GetTextExtentPoint32W(dc, time, timeLength - 1, &timeSize) &&
+                        GetTextExtentPoint32W(dc, date, dateLength - 1, &dateSize);
+        if (original) SelectObject(dc, original);
+        if (font) DeleteObject(font);
+        if (dc) DeleteDC(dc);
+        if (!measured) return fallback;
+        lastHeight = fontHeight;
+        lastTime = time;
+        lastDate = date;
+        lastTextWidth = std::max(timeSize.cx, dateSize.cx);
+    }
+    return lastTextWidth + MulDiv(10, dpi, 96); // inset at the right edge of the taskbar
 }
 
 // Grayscale coverage mask of a string, cropped to its ink bounds.
@@ -438,13 +477,16 @@ bool Reposition() {
     if (!tray) tray = Descendant(g_taskbar, L"TrayClockWClass");
     RECT tr{}, bar{};
     GetClientRect(g_taskbar, &bar);
-    // Secondary Windows 11 clocks are inside XAML and expose no clock HWND.
-    // Reserve a DPI-scaled clock/date area instead of covering the right edge.
     int boundary = bar.right - Px(180);
-    if (tray && GetWindowRect(tray, &tr)) {
+    if (tray && GetWindowRect(tray, &tr) && !IsRectEmpty(&tr)) {
         POINT p{tr.left, tr.top};
         ScreenToClient(g_taskbar, &p);
         boundary = p.x;
+    } else {
+        wchar_t hostClass[64]{};
+        GetClassNameW(g_taskbar, hostClass, ARRAYSIZE(hostClass));
+        if (!wcscmp(hostClass, L"Shell_SecondaryTrayWnd"))
+            boundary = bar.right - SecondaryClockWidth(Dpi());
     }
     auto placement = monitor_layout::Place(bar.right, bar.bottom, g_size.cx, Dpi(), boundary, Px(64));
     if (!placement.fits) { g_layoutFits = false; ShowWindow(g_wnd, SW_HIDE); return false; }
@@ -462,8 +504,8 @@ bool Reposition() {
 
     // Keep us above the taskbar's own content (our sibling windows).
     bool covered = GetWindow(g_wnd, GW_HWNDPREV) != nullptr;
-    if (!covered && EqualRect(&tr, &g_lastTray) && EqualRect(&bar, &g_lastBar) && g_lastW == g_size.cx) return true;
-    g_lastTray = tr;
+    if (!covered && left == g_lastX && EqualRect(&bar, &g_lastBar) && g_lastW == g_size.cx) return true;
+    g_lastX = left;
     g_lastBar = bar;
     g_lastW = g_size.cx;
     SetWindowPos(g_wnd, HWND_TOP, left, 0, g_size.cx, g_size.cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);

@@ -583,7 +583,7 @@ void RedrawAll() {
 }
 
 std::wstring DiagnosticText() {
-    std::wstring text = L"BatteryTray 1.1.3 · Опрос каждые " + std::to_wstring(g_pollIntervalMs.load() / 1000)
+    std::wstring text = L"BatteryTray 1.1.4 · Опрос каждые " + std::to_wstring(g_pollIntervalMs.load() / 1000)
         + L" с\r\n\r\nУстройства в последнем опросе\r\n";
     if (g_entries.empty()) text += std::wstring(kNoDevices) + L"\r\n";
     for (const auto& pair : g_entries) {
