@@ -187,6 +187,31 @@ void RefreshTransitions(bool widgetMode) {
     Check(widgetMode ? g_items.size()==1 : (!g_placeholder && g_entries[mouse.key].added),"reconnect replaces app placeholder");
 }
 int main() {
+    Reset();
+    auto oldVault=Device(L"bt:vault-container",DeviceKind::Other,L"Bluetooth");
+    g_visibilityToggles.insert(oldVault.key); // Explicitly shown in 1.1.2.
+    Check(IsVisible(oldVault),"legacy Other Vault explicitly shown");
+    auto promotedVault=oldVault;
+    promotedVault.kind=DeviceKind::Headset;
+    promotedVault.promotedVaultHeadset=true;
+    Check(IsVisible(promotedVault),"promoted Vault retains explicit legacy show preference");
+    ToggleVisibility(promotedVault);
+    Check(!IsVisible(promotedVault),"promoted Vault can be explicitly hidden after upgrade");
+    Check(g_visibilityToggles.count(oldVault.key)==1,"promoted hide leaves legacy preference intact");
+    std::vector<DeviceStatus> vaultResults{promotedVault}; OnResults(vaultResults);
+    Check(!g_entries.at(promotedVault.key).added,"promoted Vault hide survives poll refresh");
+    ToggleVisibility(promotedVault);
+    Check(IsVisible(promotedVault),"promoted Vault can be shown again");
+    auto knownHeadset=promotedVault;
+    knownHeadset.promotedVaultHeadset=false;
+    Check(!IsVisible(knownHeadset),"already classified Headset preserves its legacy hide");
+    Reset();
+    Check(IsVisible(promotedVault),"new promoted Vault defaults shown without legacy toggle");
+    ToggleVisibility(promotedVault);
+    Check(!IsVisible(promotedVault),"new promoted Vault can be hidden");
+    Check(IsVisible(knownHeadset),"new promoted hide does not change ordinary headset preference");
+    auto unrelated=Device(L"bt:other",DeviceKind::Other,L"Bluetooth");
+    Check(!IsVisible(unrelated),"unrelated Other remains hidden by default");
     RegistrationRetry();
     TemporaryMissTransitions(false); TemporaryMissTransitions(true); PendingTransitions();
     UnprovenReadingTransitions();

@@ -1,5 +1,18 @@
 [
   {
+    "name": "io_ergo_driver_test",
+    "sources": ["tests/io_ergo_driver_test.cpp", "src/drivers/kysona.cpp"]
+  },
+  {
+    "name": "ardor_vault_bluetooth_test",
+    "sources": ["tests/ardor_vault_bluetooth_test.cpp"]
+  },
+  {
+    "name": "ardor_vault_poll_test",
+    "sources": ["tests/ardor_vault_poll_test.cpp", "src/hid.cpp"],
+    "libs": ["hid.lib", "setupapi.lib", "cfgmgr32.lib", "ole32.lib"]
+  },
+  {
     "name": "diagnostics_test",
     "sources": ["tests/diagnostics_test.cpp"],
     "libs": ["user32.lib", "gdi32.lib"]

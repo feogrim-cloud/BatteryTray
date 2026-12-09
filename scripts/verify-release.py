@@ -87,8 +87,8 @@ def main():
     root=args.root.resolve()
     if not root.is_relative_to(workspace):parser.error("verification root must be inside the release-verification directory next to the repository")
     root.mkdir(parents=True,exist_ok=True)
-    setup=REPO.parent/"BatteryTray-1.1.2-x64-Setup.exe"
-    archive=REPO.parent/"BatteryTray-Windows-x64-1.1.2.zip"
+    setup=REPO.parent/"BatteryTray-1.1.3-x64-Setup.exe"
+    archive=REPO.parent/"BatteryTray-Windows-x64-1.1.3.zip"
     report={"passed":False,"setup":str(setup),"zip":str(archive)}
     try:
         if not setup.is_file() or not archive.is_file():raise FileNotFoundError("Release ZIP or Setup EXE is absent")

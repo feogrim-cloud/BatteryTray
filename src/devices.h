@@ -24,6 +24,7 @@ struct DeviceStatus {
     std::wstring receiverIdentity; // PnP container when the exact physical receiver is known
     bool temporaryMiss = false;    // still-present receiver provided no fresh battery data
     bool pollPending = false;      // unchanged row in a progressive snapshot; no new observation
+    bool promotedVaultHeadset = false; // Vault was Other before the targeted Bluetooth classifier
 };
 
 // Queries every supported device. Blocking (can take a second or two); call from a worker thread.

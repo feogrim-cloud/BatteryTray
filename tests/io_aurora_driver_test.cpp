@@ -61,6 +61,9 @@ void HidDev::Flush() {
 }
 bool HidDev::Write(const std::vector<BYTE> &r, int) {
     ++writes;
+    // The full generic FB40 layout now permits read-only identity queries.
+    // This Aurora fixture has no Ergo identity, so neither query answers.
+    if (r[1] == 1 || r[1] == 0xF1) return false;
     assert(r.size() == 17 && r[0] == 8 && (r[1] == 3 || r[1] == 4) && r[16] == Checksum(r));
     auto answer = r;
     answer[6] = r[1] == 3 ? (online ? 1 : 0) : level;
@@ -126,7 +129,7 @@ int main() {
     // FB40 is shared with the identically shaped Ergo Pro. Its generic name
     // and descriptor cannot establish which model's battery semantics apply.
     ctx = Poll(DocumentedMouseLayout(0xFB40, L"2.4G Wireless Receiver"));
-    assert(ctx.out.empty() && opens == 0 && writes == 0);
+    assert(ctx.out.empty() && opens == 1 && writes == 2);
     pnpNamed.product = L"IO Ergo Pro";
     ctx = Poll({pnpNamed});
     assert(ctx.out.empty() && opens == 0 && writes == 0);

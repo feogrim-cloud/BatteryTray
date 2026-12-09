@@ -4,8 +4,8 @@
 1 24 "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,1,2,0
-PRODUCTVERSION 1,1,2,0
+FILEVERSION 1,1,3,0
+PRODUCTVERSION 1,1,3,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -15,8 +15,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Battery Tray"
       VALUE "ProductName", "Battery Tray"
-      VALUE "FileVersion", "1.1.2.0"
-      VALUE "ProductVersion", "1.1.2.0"
+      VALUE "FileVersion", "1.1.3.0"
+      VALUE "ProductVersion", "1.1.3.0"
       VALUE "OriginalFilename", "BatteryTray.exe"
     END
   END

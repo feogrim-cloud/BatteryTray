@@ -133,14 +133,21 @@ void SaveVisibilityToggles() {
     SaveDeviceSet(L"KeyboardHiddenDevices", g_keyboardHidden);
 }
 
+std::wstring VisibilitySettingKey(const DeviceStatus& device) {
+    // The old Other default used the legacy toggle to mean "shown". Only
+    // Vault entries promoted by the new classifier need a separate hide bit.
+    return device.promotedVaultHeadset ? L"vault-hidden:" + device.key : device.key;
+}
+
 bool IsVisible(const DeviceStatus& device) {
     const auto& toggles = device.kind == DeviceKind::Keyboard ? g_keyboardHidden : g_visibilityToggles;
-    return ShowInTray(device.kind, toggles.count(device.key) != 0);
+    return ShowInTray(device.kind, toggles.count(VisibilitySettingKey(device)) != 0);
 }
 
 void ToggleVisibility(const DeviceStatus& device) {
     auto& toggles = device.kind == DeviceKind::Keyboard ? g_keyboardHidden : g_visibilityToggles;
-    if (!toggles.erase(device.key)) toggles.insert(device.key);
+    const auto key = VisibilitySettingKey(device);
+    if (!toggles.erase(key)) toggles.insert(key);
 }
 
 bool LoadWidgetMode() {
@@ -576,7 +583,7 @@ void RedrawAll() {
 }
 
 std::wstring DiagnosticText() {
-    std::wstring text = L"BatteryTray 1.1.2 · Опрос каждые " + std::to_wstring(g_pollIntervalMs.load() / 1000)
+    std::wstring text = L"BatteryTray 1.1.3 · Опрос каждые " + std::to_wstring(g_pollIntervalMs.load() / 1000)
         + L" с\r\n\r\nУстройства в последнем опросе\r\n";
     if (g_entries.empty()) text += std::wstring(kNoDevices) + L"\r\n";
     for (const auto& pair : g_entries) {

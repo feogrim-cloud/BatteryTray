@@ -119,6 +119,106 @@ bool Query(HidDev& d, BYTE cmd, std::vector<BYTE>& r) {
     }
 }
 
+// Official IO Hub, assets/buttons-BLSef9gu.js and src-By80s9cf.js
+// (2026-12-09): read-only CompX handshake/legacy identity, online and battery.
+// WebHID's 16-byte payload excludes report ID 08; HidDev includes it.
+bool ErgoQuery(HidDev& d, BYTE cmd, std::vector<BYTE>& r) {
+    std::vector<BYTE> request(17, 0);
+    request[0] = 8; request[1] = cmd;
+    if (cmd == 0xF1) request[5] = 0x83;
+    request[16] = Checksum(request.data());
+    d.Flush();
+    if (!d.Write(request)) return false;
+    const auto end = GetTickCount64() + 500;
+    for (int reports = 0; reports < 64; ++reports) {
+        int left = (int)((LONGLONG)end - (LONGLONG)GetTickCount64());
+        if (left <= 0 || d.Read(r, left) < 0) return false;
+        if (r.size() != 17 || r[0] != 8 || r[1] != cmd || r[2] != 0 ||
+            r[16] != Checksum(r.data())) continue;
+        if (cmd != 0xF1 && (r[3] != 0 || r[4] != 0)) continue;
+        return true;
+    }
+    return false;
+}
+
+bool ErgoCandidate(const HidColl& c, const std::vector<HidColl>& all) {
+    if (c.vid != 0x3554 || c.pid != 0xFB40 || c.iface != 1 || c.page() != 0xFF02 ||
+        c.usage() != 2 || c.inLen() != 17 || c.outLen() != 17 || c.container.empty()) return false;
+    const auto product = LowerName(HidProduct(c));
+    const auto pnp = LowerName(c.pnpName);
+    // Keep existing Aurora handling. Generic receiver names require an on-wire
+    // identity; the shared PID and percentage alone never identify an Ergo.
+    if (NamesAurora(product) || NamesAurora(pnp)) return false;
+    bool feature = false, mouse = false;
+    for (const auto& sibling : all) {
+        if (!SamePhysicalProduct(c, sibling)) continue;
+        if ((sibling.page() == 0xFF02 || sibling.page() == 0xFF04) && sibling.usage() == 2 &&
+            sibling.inLen() >= 20 && sibling.outLen() >= 20) return false;
+        if (sibling.container != c.container) continue;
+        feature |= sibling.iface == 1 && sibling.page() == 0xFF04 && sibling.usage() == 2 &&
+                   sibling.featLen() == 8 && sibling.inLen() == 0 && sibling.outLen() == 0;
+        mouse |= sibling.page() == 1 && sibling.usage() == 2 && sibling.inLen() == 8 && sibling.outLen() == 0;
+    }
+    return feature && mouse;
+}
+
+int ErgoVoltagePercent(int mv) {
+    // Official aurora-ergo.Config.ini, CID26/MID07..09; full web driver's
+    // batteryPercent/#I uses this curve only for zero/missing percentage on
+    // battery power. Values are 0..100 in 5% steps, with rounded interpolation.
+    static constexpr int curve[] = {3050,3170,3230,3300,3600,3660,3720,3760,3800,3840,3880,
+                                    3920,3940,3960,3980,4000,4020,4040,4060,4080,4110};
+    if (mv <= curve[0]) return 0;
+    for (int i = 1; i < 21; ++i) {
+        if (mv > curve[i]) continue;
+        const int width = curve[i] - curve[i - 1];
+        return (i - 1) * 5 + ((mv - curve[i - 1]) * 5 + width / 2) / width;
+    }
+    return 100;
+}
+
+void PollErgo(PollContext& ctx) {
+    if (ctx.IsClaimed(0x3554, 0xFB40)) return;
+    for (const auto& c : ctx.colls) {
+        if (!ErgoCandidate(c, ctx.colls)) continue;
+        HidDev d;
+        if (!d.Open(c)) continue;
+        std::vector<BYTE> r;
+        auto identity = [](const std::vector<BYTE>& frame, size_t at) {
+            return frame[at] == 26 && (frame[at + 1] == 7 || frame[at + 1] == 8 || frame[at + 1] == 9);
+        };
+        const bool modern = ErgoQuery(d, 1, r);
+        const bool modernIdentity = modern && (r[10] != 0 || r[11] != 0);
+        // A valid nonempty modern identity is authoritative, including when
+        // it names another model. Never override it with stale legacy data.
+        if (modernIdentity && !identity(r, 10)) continue;
+        bool identified = modernIdentity;
+        if (!modernIdentity) identified = ErgoQuery(d, 0xF1, r) && identity(r, 6);
+        if (!identified || !ErgoQuery(d, 3, r) || r[6] > 1) continue;
+        DeviceStatus s;
+        s.key = L"kysona:3554:FB40:ergo";
+        s.name = L"IO Ergo Pro";
+        s.kind = DeviceKind::Mouse;
+        s.via = L"2.4 GHz receiver";
+        s.receiverIdentity = c.container;
+        s.connected = r[6] == 1;
+        s.graceSec = 1800;
+        if (s.connected) {
+            if (!ErgoQuery(d, 4, r)) continue;
+            const bool extended = r[10] == 1;
+            int level = r[extended ? 11 : 6];
+            if (level > 100 || r[7] > 1) continue;
+            s.percent = level;
+            s.charging = r[7] == 1;
+            s.millivolts = extended ? 0 : (r[8] << 8) | r[9];
+            if (s.percent == 0 && !s.charging && s.millivolts > 0)
+                s.percent = ErgoVoltagePercent(s.millivolts);
+        }
+        ctx.Add(s, c.vid, c.pid);
+        break;
+    }
+}
+
 std::wstring CleanName(std::wstring n, USHORT vid, USHORT pid) {
     if (IsAuroraId(vid, pid)) return L"IO Aurora Pro";
     if (vid == 0x33E4) return GWolvesModelName(pid);
@@ -137,6 +237,7 @@ std::wstring CleanName(std::wstring n, USHORT vid, USHORT pid) {
 }  // namespace
 
 void PollKysona(PollContext& ctx) {
+    PollErgo(ctx);
     std::vector<std::wstring> seenNames;
     for (USHORT vendor : { (USHORT)0x3554, (USHORT)0x373B, (USHORT)0x3770, (USHORT)0x33E4, (USHORT)0x3710, (USHORT)0x35BB }) {
         for (auto [vid, pid] : ctx.Products(vendor)) {

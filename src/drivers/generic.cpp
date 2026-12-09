@@ -6,6 +6,7 @@
 //    Earbuds that send Google Fast Pair battery broadcasts get their left / right / case split from
 //    those (fastpair.cpp); Windows itself only has one level for them.
 #include "drivers.h"
+#include "ardor_vault_bluetooth.h"
 #include "../poll_diagnostics.h"
 #include "bluetooth_identity.h"
 #include "ble_adverts.h"
@@ -265,6 +266,7 @@ void PollBluetooth(PollContext& ctx) {
 
     struct Found { int pct; std::wstring name; bool connected; };
     std::map<std::wstring, std::wstring> containerName;  // container id -> name of the main BT device node
+    std::map<std::wstring, bool> containerAudio;        // audio service name on the same container
     std::map<std::wstring, UINT32> containerCod;         // container id -> class of device
     std::map<std::wstring, std::wstring> containerCat;   // container id -> device container category
     std::map<std::wstring, bool> containerConn;          // container id -> main BT device node connected
@@ -286,6 +288,7 @@ void PollBluetooth(PollContext& ctx) {
         }
         std::wstring name = StrProp(di, &dd, DEVPKEY_Device_FriendlyName);
         if (name.empty()) name = StrProp(di, &dd, DEVPKEY_Device_DeviceDesc);
+        if (IsBluetoothAudioServiceInstance(inst) || StripServiceSuffix(name) != name) containerAudio[cid] = true;
         if (IsBluetoothMainNode(inst)) {
             containerName[cid] = name;
             if (UINT64 addr = BtAddress(inst)) containerAddr[cid] = addr;
@@ -366,6 +369,10 @@ void PollBluetooth(PollContext& ctx) {
         if (s.kind == DeviceKind::Other && ids != hidIds.end()) s.kind = KindFromCollections(ctx.colls, ids->second.first, ids->second.second);
         if (s.kind == DeviceKind::Other) s.kind = GuessKind(s.name);
         auto addr = containerAddr.find(cid);
+        if (s.kind == DeviceKind::Other && IsArdorVaultBluetoothHeadset(s.name, containerAudio[cid])) {
+            s.kind = DeviceKind::Headset;
+            s.promotedVaultHeadset = true;
+        }
         if (s.kind == DeviceKind::Headset && addr != containerAddr.end()) {
             // The passive BLE watcher starts with the first Bluetooth headset and keeps running. Right
             // after it starts, wait once (up to 3 s) for broadcasts, which come about every 1-2 s.
